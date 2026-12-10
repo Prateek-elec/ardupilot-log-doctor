@@ -161,11 +161,6 @@ Mission Planner shows you the graphs; Log Doctor tells you what they mean. It's 
 - Built and tested against ArduCopter and ArduPlane 4.x logs. Rover and Sub logs load, but some checks don't apply to them yet.
 - A clean report doesn't mean an aircraft is airworthy. Pre-flight checks still apply.
 
-## Related
-
-- [**ArduPilot Flight Test Lab**](https://github.com/Prateek-elec/ardupilot-flight-test-lab): the MATLAB toolkit this grew out of, with system identification, LQR-designed PID tunes and SITL / HIL testing.
-- [**Scratch-built ArduPilot plane**](https://github.com/Prateek-elec/rc-plane-speedybee-wing405): the airframe behind the example report.
-
 ## Contributing
 
 Bug reports with a log that trips it up are the most useful thing you can send. Open an issue, describe the vehicle, and attach the log (or a link) if you're happy to share it. Run the tests with:
@@ -177,6 +172,16 @@ pytest
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
+## More projects
+
+<table>
+<tr>
+<td width="33%" align="center"><a href="https://github.com/Prateek-elec/ardupilot-flight-test-lab"><img src="https://raw.githubusercontent.com/Prateek-elec/ardupilot-flight-test-lab/main/docs/banner.png" alt="ArduPilot Flight Test Lab"/></a><br/><sub><b><a href="https://github.com/Prateek-elec/ardupilot-flight-test-lab">ArduPilot Flight Test Lab</a></b></sub></td>
+<td width="33%" align="center"><a href="https://github.com/Prateek-elec/rc-plane-speedybee-wing405"><img src="https://raw.githubusercontent.com/Prateek-elec/rc-plane-speedybee-wing405/main/docs/banner.png" alt="Scratch-built ArduPilot plane"/></a><br/><sub><b><a href="https://github.com/Prateek-elec/rc-plane-speedybee-wing405">Scratch-built ArduPilot plane</a></b></sub></td>
+<td width="33%" align="center"><a href="https://github.com/Prateek-elec/single-channel-bldc-esc"><img src="https://raw.githubusercontent.com/Prateek-elec/single-channel-bldc-esc/main/docs/banner.png" alt="Single-channel BLDC ESC"/></a><br/><sub><b><a href="https://github.com/Prateek-elec/single-channel-bldc-esc">Single-channel BLDC ESC</a></b></sub></td>
+</tr>
+</table>
+
 ## License
 
 [MIT](LICENSE) © Prateek Sarkar
@@ -186,5 +191,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 <div align="center">
 
 **If Log Doctor found something in your log, give it a ⭐ so other pilots can find it too.**
+
+[![Share on X](https://img.shields.io/badge/share%20on-X-000000?style=for-the-badge&logo=x&logoColor=white)](https://twitter.com/intent/tweet?text=ArduPilot%20Log%20Doctor%2C%20open%20source%20on%20GitHub&url=https%3A%2F%2Fgithub.com%2FPrateek-elec%2Fardupilot-log-doctor)
+[![Share on LinkedIn](https://img.shields.io/badge/share%20on-LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2FPrateek-elec%2Fardupilot-log-doctor)
+[![Follow](https://img.shields.io/badge/follow-@Prateek--elec-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Prateek-elec)
 
 </div>
