@@ -161,6 +161,38 @@ Mission Planner shows you the graphs; Log Doctor tells you what they mean. It's 
 - Built and tested against ArduCopter and ArduPlane 4.x logs. Rover and Sub logs load, but some checks don't apply to them yet.
 - A clean report doesn't mean an aircraft is airworthy. Pre-flight checks still apply.
 
+## Applications
+
+- Quick health check after every test flight
+- Finding vibration, clipping and EKF problems before a crash
+- Setting the harmonic notch filter from your own log
+- Teaching students what a good and a bad ArduPilot log looks like
+
+## FAQ
+
+<details><summary><b>Which logs does it read?</b></summary>
+
+ArduPilot DataFlash .BIN logs from the SD card (ArduCopter, ArduPlane, Rover).
+
+</details>
+
+<details><summary><b>Do I need Mission Planner or MATLAB?</b></summary>
+
+No. It is a stand-alone Python tool.
+
+</details>
+
+<details><summary><b>What does it check?</b></summary>
+
+Vibration levels, IMU clipping, EKF variances, battery and power, GPS quality, compass interference and attitude tracking.
+
+</details>
+
+## Related searches
+
+If you were looking for any of these, you are in the right place: **ArduPilot log analysis** · **BIN log viewer** · **ArduPilot vibration check** · **harmonic notch ArduPilot** · **Pixhawk log analyzer** · **drone flight log analysis** · **EKF error ArduPilot** · **ArduCopter tuning**.
+
+
 ## Contributing
 
 Bug reports with a log that trips it up are the most useful thing you can send. Open an issue, describe the vehicle, and attach the log (or a link) if you're happy to share it. Run the tests with:
