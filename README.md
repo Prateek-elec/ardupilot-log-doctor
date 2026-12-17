@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="ArduPilot Log Doctor" width="100%"/>
+<img src="https://raw.githubusercontent.com/Prateek-elec/ardupilot-log-doctor/main/docs/banner.png" alt="ArduPilot Log Doctor" width="100%"/>
 
 **Your drone crashed. Your log already knows why.**
 
@@ -48,8 +48,8 @@ What to look at:
 Flight modes: FBWA (00:06) → LOITER (01:43) → FBWA (03:25) → AUTOTUNE (06:51)
 ```
 
-<img src="docs/example_figure.png" alt="Log Doctor summary figure: altitude, vibration, attitude, track, battery and EKF" width="100%"/>
-<sub>The figure for the same flight. The full Markdown report is in <a href="docs/example_report.md">docs/example_report.md</a>; the log is the real flight log from my <a href="https://github.com/Prateek-elec/rc-plane-speedybee-wing405">scratch-built ArduPilot plane</a>.</sub>
+<img src="https://raw.githubusercontent.com/Prateek-elec/ardupilot-log-doctor/main/docs/example_figure.png" alt="Log Doctor summary figure: altitude, vibration, attitude, track, battery and EKF" width="100%"/>
+<sub>The figure for the same flight. The full Markdown report is in <a href="https://github.com/Prateek-elec/ardupilot-log-doctor/blob/main/docs/example_report.md">docs/example_report.md</a>; the log is the real flight log from my <a href="https://github.com/Prateek-elec/rc-plane-speedybee-wing405">scratch-built ArduPilot plane</a>.</sub>
 
 ## Highlights
 
@@ -113,7 +113,7 @@ Suggested harmonic notch (noise peak 170 Hz; check, then load in Mission Planner
   INS_HNTCH_REF = 0.587     (hover throttle)
 ```
 
-<img src="docs/example_spectrum.png" alt="Gyro noise spectrum with the suggested notch" width="100%"/>
+<img src="https://raw.githubusercontent.com/Prateek-elec/ardupilot-log-doctor/main/docs/example_spectrum.png" alt="Gyro noise spectrum with the suggested notch" width="100%"/>
 <sub>Spectrum from a real 2S quad log: motor noise around 170 Hz and the suggested notch band.</sub>
 
 It needs gyro data logged fast enough to see motor noise. Before the flight, set **`INS_LOG_BAT_MASK = 1`** (the batch sampler; best) or enable fast IMU logging, then fly a minute of hover. Logs without it still get every other check, and the report says what to change. The values are a starting point: after loading them, log again and confirm the peak has dropped.
@@ -202,7 +202,7 @@ pip install -e .[test]
 pytest
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
+See [CONTRIBUTING.md](https://github.com/Prateek-elec/ardupilot-log-doctor/blob/main/CONTRIBUTING.md) and the [changelog](https://github.com/Prateek-elec/ardupilot-log-doctor/blob/main/CHANGELOG.md).
 
 ## More projects
 
@@ -216,7 +216,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE) © Prateek Sarkar
+[MIT](https://github.com/Prateek-elec/ardupilot-log-doctor/blob/main/LICENSE) © Prateek Sarkar
 
 ---
 

@@ -1,26 +1,35 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ardupilot-log-doctor"
-version = "0.3.0"
+version = "0.3.1"
 description = "Pass / warn / fail health report for ArduPilot DataFlash logs: vibration, clipping, EKF, power, GPS, compass and tuning."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Prateek Sarkar" }]
 requires-python = ">=3.10"
 dependencies = ["pymavlink>=2.4", "numpy>=1.21", "matplotlib>=3.5"]
 keywords = ["ardupilot", "dataflash", "drone", "uav", "log analysis", "mavlink", "arducopter", "arduplane"]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering",
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
 ]
 
 [project.urls]
 Homepage = "https://github.com/Prateek-elec/ardupilot-log-doctor"
+Source = "https://github.com/Prateek-elec/ardupilot-log-doctor"
+Issues = "https://github.com/Prateek-elec/ardupilot-log-doctor/issues"
+Changelog = "https://github.com/Prateek-elec/ardupilot-log-doctor/blob/main/CHANGELOG.md"
 
 [project.scripts]
 log-doctor = "log_doctor.cli:main"

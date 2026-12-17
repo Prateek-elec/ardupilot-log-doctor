@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Published on PyPI: `pip install ardupilot-log-doctor`.
+- README images and links use absolute URLs so they show on pypi.org.
+- Package metadata: project links, supported Python versions.
+
 ## 0.3.0
 
 - **Vibration spectrum (FFT) and harmonic-notch suggestions** for copters: finds the motor-noise peak (and its second harmonic) from batch-sampler data (`ISBH` / `ISBD`) or IMU logged at 300 Hz or faster, warns when the peak is near the Nyquist limit, and suggests `INS_HNTCH_*` values: throttle mode with the hover throttle as reference, or ESC-RPM mode when ESC telemetry is logged. Written to `<log>_notch.param` with a `<log>_spectrum.png` plot.
