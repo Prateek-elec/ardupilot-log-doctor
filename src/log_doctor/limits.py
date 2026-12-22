@@ -14,8 +14,13 @@ import json
 DEFAULT_LIMITS = {
     "vibration_mss":            {"pass_below": 30, "warn_below": 60},
     "cpu_load_pct":             {"pass_below": 70, "warn_below": 85},
-    "long_loops_pct":           {"pass_below": 5, "warn_below": 15},
+    "long_loops_pct":           {"pass_below": 6, "warn_below": 10},
     "board_vcc_v":              {"min": 4.8, "max": 5.4, "warn_min": 4.6},
+    "vcc_variation_v":          {"pass_below": 0.3, "warn_below": 0.6},
+    "clip_flight_count":        {"pass_below": 1, "warn_below": 101},
+    "hover_throttle":           {"pass_below": 0.6, "warn_below": 0.7},
+    "motor_imbalance_us":       {"pass_below": 75, "warn_below": 150},
+    "motor_saturation_pct":     {"pass_below": 1, "warn_below": 5},
     "idle_current_a":           {"pass_below": 1, "warn_below": 3},
     "battery_sag_pct":          {"pass_below": 15, "warn_below": 25},
     "cell_min_v":               {"pass_at_least": 3.5, "warn_at_least": 3.3},
@@ -28,7 +33,7 @@ DEFAULT_LIMITS = {
     "gps_sats":                 {"pass_at_least": 10, "warn_at_least": 6},
     "gps_hdop":                 {"pass_below": 1.5, "warn_below": 2.5},
     "gyro_noise_dps":           {"pass_below": 0.3, "warn_below": 1.0},
-    "imu_agreement_mss":        {"pass_below": 0.5, "warn_below": 1.0},
+    "imu_agreement_mss":        {"pass_below": 0.75, "warn_below": 1.5},
 }
 
 

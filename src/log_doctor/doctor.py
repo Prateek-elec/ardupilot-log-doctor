@@ -35,6 +35,20 @@ HINTS = {
     "err": "The flight controller logged errors or failsafes; see the event list for which subsystem.",
     "notch": "Motor noise isn't being filtered. Set up the harmonic notch: use the suggested values in this report, or if there are none, set INS_LOG_BAT_MASK = 1, fly a 1-minute hover and run Log Doctor on that log. A tuned notch lets the gyro filters open up and usually improves the tune noticeably.",
     "notch_freq": "The notch is set well away from the noise peak in this log. Re-check INS_HNTCH_FREQ / REF against the suggested values.",
+    "vcc_var": "The board voltage moved a lot during the log: a weak BEC or power module, or servos loading the same rail. Power servos separately.",
+    "power_overcurrent": "The board reported an overcurrent on its peripheral or high-power rail. Check for a short or a device drawing too much from the flight controller's 5 V outputs.",
+    "power_changed": "A power source dropped out or appeared while armed (POWR flags changed): check the power module, BEC and connectors for a brief brown-out.",
+    "usb_in_flight": "USB was connected while flying. Fine on the bench; in the air it usually means the USB 5 V is backfeeding or a cable was left plugged in.",
+    "dropped_log": "The SD card couldn't keep up and log data was lost. Use a fast, freshly FAT32-formatted card, raise LOG_FILE_BUFSIZE (e.g. 32 or 64 KB where memory allows), and log less (LOG_BITMASK, LOG_BLK_RATEMAX).",
+    "internal_error": "The firmware reported an internal error. Update to the latest stable firmware; if it stays, report it on discuss.ardupilot.org with this log.",
+    "watchdog": "The flight controller rebooted from a watchdog reset. This is serious: report it with the log on discuss.ardupilot.org, and check power and the board.",
+    "hover": "High hover throttle means little power left for control and wind. Use bigger props or motors, a higher-voltage pack, or reduce weight.",
+    "motor_imbalance": "One motor works much harder than the others: the centre of gravity is off, a motor or prop is weak, or a motor is twisted (yaw). The hardest-working motor is named in the result.",
+    "cg": "The centre of gravity is off-centre, so some motors carry more load. Move the battery or payload until the aircraft balances on its centre.",
+    "saturation": "Motors hit full output in flight, so the controller had no authority left. Reduce weight, use more powerful motors or props, or fly less aggressively.",
+    "thrust_loss": "The firmware detected thrust loss (motors at full output while descending). A motor, ESC or prop likely failed or the aircraft is overloaded.",
+    "yaw_imbalance": "Yaw imbalance: motors of one spin direction work harder to hold the heading. A motor is probably twisted on its arm or the frame flexes; straighten the motors (ArduPilot's yaw-imbalance guide).",
+    "vibe_comp": "The EKF switched on vibration compensation: vibration is high enough to upset altitude estimates. Fix vibration before flying again.",
     "corrupt": "Part of the log is damaged. Use a good-quality SD card, and check for power dips that interrupt logging.",
 }
 
@@ -212,6 +226,36 @@ def near_transition(t, flights, before=2.0, after=4.0):
     return sel
 
 
+def motor_imbalance_cause(means, params):
+    """For a quad (X or +): is the imbalance between spin directions (yaw), front/back or left/right (CG)?
+
+    Returns (hint key, short explanation) or None for other frames. ArduPilot quad motor order:
+    X: 1 front-right, 2 back-left, 3 front-left, 4 back-right; +: 1 right, 2 left, 3 front, 4 back.
+    Motors 1 and 2 spin one way, 3 and 4 the other.
+    """
+    if params.get("FRAME_CLASS") != 1 or sorted(means) != [1, 2, 3, 4]:
+        return None
+    ftype = params.get("FRAME_TYPE")
+    m = means
+    yaw = (m[1] + m[2] - m[3] - m[4]) / 2
+    if ftype == 1:                                  # X
+        front_back = (m[1] + m[3] - m[2] - m[4]) / 2
+        left_right = (m[2] + m[3] - m[1] - m[4]) / 2
+    elif ftype == 0:                                # +
+        front_back = m[3] - m[4]
+        left_right = m[2] - m[1]
+    else:
+        return None
+    parts = {"yaw": yaw, "front_back": front_back, "left_right": left_right}
+    key = max(parts, key=lambda k: abs(parts[k]))
+    v = parts[key]
+    if key == "yaw":
+        pair, other = ("1 and 2", "3 and 4") if v > 0 else ("3 and 4", "1 and 2")
+        return "yaw_imbalance", f"motors {pair} (same spin direction) work {abs(v):.0f} µs harder than {other}: yaw imbalance"
+    side = ("front" if v > 0 else "back") if key == "front_back" else ("left" if v > 0 else "right")
+    return "cg", f"the {side} motors work {abs(v):.0f} µs harder: centre of gravity is toward the {side}"
+
+
 def wrap180(d):
     return (d + 180.0) % 360.0 - 180.0
 
@@ -293,7 +337,8 @@ def analyse(path, limits=None):
             impact = (d > 0) & near_transition(t, flights) if has_flight else np.zeros(len(t), bool)
             n_impact = int(d[impact].sum())
             n_flight = int(d.sum()) - n_impact
-            add(f"Accel clipping IMU{inst} ({where})", str(n_flight), "0", PASS if n_flight == 0 else FAIL, "clip_flight", n_flight)
+            add(f"Accel clipping IMU{inst} ({where})", str(n_flight), "clip_flight_count",
+                graded(n_flight, L["clip_flight_count"]), "clip_flight", n_flight)
             if n_impact:
                 add(f"Accel clipping IMU{inst} (takeoff / touchdown)", str(n_impact), "0", WARN, "clip_impact", n_impact)
 
@@ -326,7 +371,7 @@ def analyse(path, limits=None):
                 add("Harmonic notch filter (INS_HNTCH_ENABLE)", measured, "enabled, near the noise peak", st, "notch_freq")
 
     # ---- CPU / scheduler
-    pm = log.get("PM")
+    pm = log.get("PM")  # also used by the internal-error check
     if pm is not None and "Load" in pm:
         load = float(np.percentile(pm["Load"], 95)) / 10.0
         add("CPU load (95th pct)", f"{load:.0f} %", "cpu_load_pct", graded(load, L["cpu_load_pct"]), "cpu", load)
@@ -342,6 +387,39 @@ def analyse(path, limits=None):
         lv = L["board_vcc_v"]
         st = PASS if lv["min"] <= vcc.min() and vcc.max() <= lv["max"] else WARN if vcc.min() >= lv["warn_min"] else FAIL
         add("Board 5 V rail (min / max)", f"{vcc.min():.2f} / {vcc.max():.2f} V", "board_vcc_v", st, "vcc", float(vcc.min()))
+        var = float(vcc.max() - vcc.min())
+        add("Board 5 V rail variation", f"{var:.2f} V", "vcc_variation_v", graded(var, L["vcc_variation_v"]), "vcc_var", var)
+    if pw is not None and "Flags" in pw:
+        flags = pw["Flags"].astype(np.int64)
+        if "AccFlags" in pw:
+            flags = flags | pw["AccFlags"].astype(np.int64)
+        on_arm = in_segments(pw["t"], armed)
+        flying = in_segments(pw["t"], flights) if has_flight else np.zeros(len(flags), bool)
+        over = bool(np.any(flags & (8 | 16)))
+        add("Power overcurrent flags (POWR)", "set" if over else "never set", "never set",
+            FAIL if over else PASS, "power_overcurrent")
+        changed = bool(np.any((flags & 32)[on_arm]))
+        add("Power changed while armed (POWR)", "yes" if changed else "no", "no", WARN if changed else PASS, "power_changed")
+        if np.any((flags & 4)[flying]):
+            add("USB connected in flight (POWR)", "yes", "no", WARN, "usb_in_flight")
+    if pm is not None and "InE" in pm:
+        ine = pm["InE"].astype(np.int64)
+        n = int(pm["ErC"].max()) if "ErC" in pm else int(np.count_nonzero(ine))
+        bad = bool(np.any(ine))
+        add("Internal errors (PM.InE)", f"0x{int(np.bitwise_or.reduce(ine)):X}, {n} error(s)" if bad else "none",
+            "none", FAIL if bad else PASS, "internal_error", float(n if bad else 0))
+    dsf = log.get("DSF")
+    if dsf is not None and "Dp" in dsf:
+        dp = np.diff(dsf["Dp"], prepend=dsf["Dp"][0])
+        dropped = int(dp[dp > 0].sum())
+        text = str(dropped)
+        a = log.get("ATT")
+        if dropped and a is not None and len(a["t"]) > 10:
+            dt = np.diff(a["t"])
+            text += f" writes lost, longest gap {dt.max():.1f} s"
+        add("Dropped log data (DSF.Dp)", text, "0", PASS if dropped == 0 else WARN, "dropped_log", dropped)
+    if log.get("WDOG") is not None:
+        add("Watchdog reset (WDOG)", "the board rebooted from a watchdog", "none", FAIL, "watchdog")
 
     # ---- battery
     bat = log.get("BAT")
@@ -422,6 +500,50 @@ def analyse(path, limits=None):
                 add("Yaw tracking error (RMS, in flight)", f"{e:.1f}°", "tracking_yaw_deg",
                     graded(e, L["tracking_yaw_deg"]), "tracking", e)
 
+    # ---- motors (multirotors): hover throttle, imbalance, saturation
+    if r.vehicle == "copter" and has_flight:
+        steady_att = None
+        if att is not None:
+            tilt_ok = (np.abs(att["Roll"]) < 10) & (np.abs(att["Pitch"]) < 10)
+            steady_att = (att["t"], tilt_ok & in_segments(att["t"], flights) & ~near_transition(att["t"], flights))
+        ct = log.get("CTUN")
+        if ct is not None and "ThO" in ct and steady_att is not None:
+            ok = np.interp(ct["t"], steady_att[0], steady_att[1].astype(float)) > 0.5
+            if ok.sum() > 20:
+                hov = float(np.median(ct["ThO"][ok]))
+                learned = log.params.get("MOT_THST_HOVER")
+                text = f"{hov:.2f}" + (f" (MOT_THST_HOVER {learned:.2f})" if learned else "")
+                add("Hover throttle (level flight)", text, "hover_throttle", graded(hov, L["hover_throttle"]), "hover", hov)
+        rc = log.get("RCOU")
+        motors = sorted((int(k[5:-9]), int(v) - 32) for k, v in log.params.items()
+                        if k.startswith("SERVO") and k.endswith("_FUNCTION") and v is not None and 33 <= v <= 40)
+        motors = [(ch, m) for ch, m in motors if rc is not None and f"C{ch}" in rc]
+        if len(motors) >= 3 and steady_att is not None:
+            ok = (np.interp(rc["t"], steady_att[0], steady_att[1].astype(float)) > 0.5)
+            if ok.sum() > 20:
+                pwm = np.vstack([rc[f"C{ch}"][ok] for ch, _ in motors])
+                means = pwm.mean(axis=1)
+                spread = float(means.max() - means.min())
+                hard = motors[int(np.argmax(means))][1]
+                text = f"{spread:.0f} µs, motor {hard} highest"
+                hint = "motor_imbalance"
+                cause = motor_imbalance_cause({m: v for (_, m), v in zip(motors, means, strict=True)}, log.params)
+                if cause is not None:
+                    hint, why = cause
+                    text += f"; {why}"
+                add("Motor balance (mean output spread, level flight)", text,
+                    "motor_imbalance_us", graded(spread, L["motor_imbalance_us"]), hint, spread)
+            fl_rc = in_segments(rc["t"], flights)
+            if fl_rc.any():
+                hi = log.params.get("MOT_PWM_MAX") or 0
+                lo = log.params.get("MOT_PWM_MIN") or 0
+                if hi <= lo:
+                    lo, hi = 1000.0, 2000.0
+                pwm = np.vstack([rc[f"C{ch}"][fl_rc] for ch, _ in motors])
+                sat = 100.0 * float(np.mean(np.any(pwm >= hi - 0.03 * (hi - lo), axis=0)))
+                add("Motor saturation (time at full output, in flight)", f"{sat:.1f} %", "motor_saturation_pct",
+                    graded(sat, L["motor_saturation_pct"]), "saturation", sat)
+
     # ---- GPS
     if gps is None or "Status" not in gps:
         skip("GPS", "no GPS messages")
@@ -492,6 +614,15 @@ def analyse(path, limits=None):
     for text, (t, n) in seen.items():
         r.events.append((t, text if n == 1 else f"{text} (×{n})"))
     r.events.sort(key=lambda e: e[0])
+
+    # ---- warnings the firmware itself raised
+    texts = [text.lower() for _, text in log.texts]
+    for needle, name, status, hint in (("thrust loss", "Thrust loss detected by the firmware", FAIL, "thrust_loss"),
+                                       ("yaw imbalance", "Yaw imbalance warning from the firmware", WARN, "yaw_imbalance"),
+                                       ("vibration compensation on", "Vibration compensation switched on (EKF)", WARN, "vibe_comp")):
+        n = sum(needle in t for t in texts)
+        if n:
+            add(name, f"{n} message(s)", "none", status, hint, n)
 
     # ---- flight modes timeline
     md = log.get("MODE")

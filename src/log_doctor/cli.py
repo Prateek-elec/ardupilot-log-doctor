@@ -29,9 +29,16 @@ def _parser():
     p.add_argument("--no-plot", action="store_true", help="skip the summary figure")
     p.add_argument("--no-files", action="store_true", help="print the report only, write no files")
     p.add_argument("--json", action="store_true", help="print JSON instead of the text report")
+    p.add_argument("--mat", action="store_true",
+                   help="also write <log>.mat for MATLAB: every message and field, parameters and the report "
+                        '(needs scipy: pip install "ardupilot-log-doctor[matlab]")')
     p.add_argument("--limits", metavar="FILE", help="JSON file overriding some or all pass / warn limits")
     p.add_argument("--print-limits", action="store_true", help="print the default limits as JSON and exit")
     p.add_argument("--strict", action="store_true", help="exit with code 1 if any check fails (for scripts / CI)")
+    p.add_argument("--mat-uncompressed", action="store_true",
+                   help="write the .mat without compression: about 3x faster, about 5x bigger")
+    p.add_argument("--matlab-path", action="store_true",
+                   help="print the folder with the MATLAB functions (logdoctor.m ...) and exit")
     p.add_argument("--version", action="version", version=f"log-doctor {__version__}")
     return p
 
@@ -40,6 +47,9 @@ def main(argv=None):
     p = _parser()
     a = p.parse_args(argv)
 
+    if a.matlab_path:
+        print(os.path.join(os.path.dirname(os.path.abspath(__file__)), "matlab"))
+        return EXIT_OK
     if a.print_limits:
         print(json.dumps(lim_mod.defaults(), indent=2))
         return EXIT_OK
@@ -79,11 +89,22 @@ def main(argv=None):
             results.append(r)
         else:
             rep.text(r)
+        out = a.out or os.path.dirname(os.path.abspath(path))
+        stem = os.path.splitext(os.path.basename(path))[0]
+        if a.mat:
+            from .matexport import MatlabExportError, write_mat
+            os.makedirs(out, exist_ok=True)
+            mat = os.path.join(out, f"{stem}.mat")
+            try:
+                write_mat(r, mat, compress=not a.mat_uncompressed)
+                if not a.json:
+                    print(f"\nMATLAB: {mat}")
+            except MatlabExportError as e:
+                print(f"log-doctor: {e}", file=sys.stderr)
+                unreadable = True
         if a.no_files:
             continue
-        out = a.out or os.path.dirname(os.path.abspath(path))
         os.makedirs(out, exist_ok=True)
-        stem = os.path.splitext(os.path.basename(path))[0]
         fig_name = None
         if not a.no_plot:
             from .plot import figure

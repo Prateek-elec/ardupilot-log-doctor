@@ -6,6 +6,29 @@ import numpy as np
 
 from .doctor import local_xy
 
+THIN_BUCKETS = 2000      # the plot is ~1000 px wide: 2000 min/max pairs look identical to every sample
+
+
+def thin(t, y, buckets=THIN_BUCKETS):
+    """Min/max decimation for line plots: keeps every peak and dip, drops points no pixel could show."""
+    t, y = np.asarray(t), np.asarray(y, dtype=float)
+    n = len(t)
+    k = n // buckets
+    if k < 4:
+        return t, y
+    m = k * buckets
+    blocks = y[:m].reshape(buckets, k)
+    base = np.arange(buckets) * k
+    lo = base + np.argmin(np.where(np.isnan(blocks), np.inf, blocks), axis=1)
+    hi = base + np.argmax(np.where(np.isnan(blocks), -np.inf, blocks), axis=1)
+    idx = np.concatenate([np.sort(np.stack([lo, hi], axis=1), axis=1).ravel(), np.arange(m, n)])
+    return t[idx], y[idx]
+
+
+def _line(ax, t, y, *args, **kw):
+    return ax.plot(*thin(t, y), *args, **kw)
+
+
 MODE_COLOURS = ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3", "#ede9fe", "#ffedd5", "#e0f2fe", "#f1f5f9"]
 
 
@@ -39,15 +62,15 @@ def figure(r, path):
 
     pos, baro = log.get("POS"), log.get("BARO")
     if pos is not None and "RelHomeAlt" in pos:
-        ax_alt.plot(pos["t"], pos["RelHomeAlt"], color="#2563eb", lw=1.1)
+        _line(ax_alt, pos["t"], pos["RelHomeAlt"], color="#2563eb", lw=1.1)
     elif baro is not None:
-        ax_alt.plot(baro["t"], baro["Alt"], color="#2563eb", lw=1.1)
+        _line(ax_alt, baro["t"], baro["Alt"], color="#2563eb", lw=1.1)
     ax_alt.set_ylabel("Altitude (m)")
 
     v = log.get("VIBE", 0)
     if v is not None:
         for k, c in (("VibeX", "#2563eb"), ("VibeY", "#f97316"), ("VibeZ", "#16a34a")):
-            ax_vib.plot(v["t"], v[k], lw=0.7, color=c, label=k[-1])
+            _line(ax_vib, v["t"], v[k], lw=0.7, color=c, label=k[-1])
         clip = v.get("Clip", v.get("Clip0"))
         if clip is not None:
             inc = np.diff(clip, prepend=clip[0]) > 0
@@ -59,9 +82,9 @@ def figure(r, path):
 
     att = log.get("ATT")
     if att is not None:
-        ax_att.plot(att["t"], att["DesRoll"], color="#9ca3af", lw=0.7, label="roll demanded")
-        ax_att.plot(att["t"], att["Roll"], color="#ea580c", lw=0.8, label="roll")
-        ax_att.plot(att["t"], att["Pitch"], color="#16a34a", lw=0.8, label="pitch")
+        _line(ax_att, att["t"], att["DesRoll"], color="#9ca3af", lw=0.7, label="roll demanded")
+        _line(ax_att, att["t"], att["Roll"], color="#ea580c", lw=0.8, label="roll")
+        _line(ax_att, att["t"], att["Pitch"], color="#16a34a", lw=0.8, label="pitch")
         ax_att.legend(loc="upper left", fontsize=7, frameon=False, ncol=3)
     ax_att.set_ylabel("Attitude (°)")
     ax_att.set_xlabel("Time since log start (s)")
@@ -70,7 +93,8 @@ def figure(r, path):
     if gps is not None and "Status" in gps and (gps["Status"] >= 3).any():
         fix = gps["Status"] >= 3
         x, y = local_xy(gps["Lat"][fix], gps["Lng"][fix], gps["Lat"][fix][0], gps["Lng"][fix][0])
-        sc = ax_trk.scatter(x, y, c=gps["t"][fix], s=2, cmap="viridis")
+        step = max(1, len(x) // 5000)
+        sc = ax_trk.scatter(x[::step], y[::step], c=gps["t"][fix][::step], s=2, cmap="viridis")
         ax_trk.plot(0, 0, "*", color="#ef4444", ms=10)
         ax_trk.set_aspect("equal", adjustable="datalim")
         fig.colorbar(sc, ax=ax_trk, shrink=0.8, label="time (s)")
@@ -81,11 +105,11 @@ def figure(r, path):
 
     bat = log.get("BAT")
     if bat is not None and "Volt" in bat:
-        ax_bat.plot(bat["t"], bat["Volt"], color="#1d4ed8", lw=0.9)
+        _line(ax_bat, bat["t"], bat["Volt"], color="#1d4ed8", lw=0.9)
         ax_bat.set_ylabel("Volts", color="#1d4ed8")
         if "Curr" in bat and np.nanmax(bat["Curr"]) > 0:
             a2 = ax_bat.twinx()
-            a2.plot(bat["t"], bat["Curr"], color="#f97316", lw=0.7, alpha=0.8)
+            _line(a2, bat["t"], bat["Curr"], color="#f97316", lw=0.7, alpha=0.8)
             a2.set_ylabel("Amps", color="#f97316")
     ax_bat.set_title("Battery", fontsize=9)
     ax_bat.grid(alpha=0.25)
@@ -94,7 +118,7 @@ def figure(r, path):
     if k4 is not None:
         for f, lab in (("SV", "vel"), ("SP", "pos"), ("SH", "hgt"), ("SM", "mag")):
             if f in k4:
-                ax_ekf.plot(k4["t"], k4[f], lw=0.7, label=lab)
+                _line(ax_ekf, k4["t"], k4[f], lw=0.7, label=lab)
         ax_ekf.axhline(1, color="#ef4444", lw=0.6, ls=":")
         ax_ekf.legend(fontsize=7, frameon=False, ncol=4, loc="upper left")
     ax_ekf.set_title("EKF innovation ratios", fontsize=9)

@@ -8,9 +8,12 @@ from collections import defaultdict
 import numpy as np
 from pymavlink import DFReader
 
+from . import fastread
+
 # Messages used by the checks and plots.
 TYPES = ["VIBE", "PM", "POWR", "BAT", "XKF4", "NKF4", "MAG", "ATT", "GPS", "IMU", "RCOU",
-         "MODE", "ERR", "ARM", "EV", "MSG", "POS", "BARO", "CTUN", "PARM", "ISBH", "ISBD", "ESC"]
+         "MODE", "ERR", "ARM", "EV", "MSG", "POS", "BARO", "CTUN", "PARM", "ISBH", "ISBD", "ESC",
+         "DSF", "WDOG"]
 
 # Field that holds the instance number (IMU 0/1/2, GPS 0/1, ...) for each message type.
 INSTANCE_FIELD = {"VIBE": "IMU", "BAT": "Inst", "GPS": "I", "IMU": "I", "MAG": "I",
@@ -20,8 +23,8 @@ INSTANCE_FIELD = {"VIBE": "IMU", "BAT": "Inst", "GPS": "I", "IMU": "I", "MAG": "
 # is several times faster than asking pymavlink for every field of every message.
 FIELDS = {
     "VIBE": ("IMU", "VibeX", "VibeY", "VibeZ", "Clip", "Clip0", "Clip1", "Clip2"),
-    "PM": ("Load", "NLon", "NLoop", "NL"),
-    "POWR": ("Vcc",),
+    "PM": ("Load", "NLon", "NLoop", "NL", "InE", "ErC"),
+    "POWR": ("Vcc", "Flags", "AccFlags"),
     "BAT": ("Inst", "Volt", "Curr", "CurrTot"),
     "XKF4": ("C", "SV", "SP", "SH", "SM"),
     "NKF4": ("C", "SV", "SP", "SH", "SM"),
@@ -41,6 +44,8 @@ FIELDS = {
     "ISBH": ("N", "type", "instance", "mul", "smp_cnt", "smp_rate"),
     "ISBD": ("N", "seqno", "x", "y", "z"),
     "ESC": ("Instance", "RPM"),
+    "DSF": ("Dp",),
+    "WDOG": ("Tsk",),
 }
 
 DATAFLASH_HEADER = b"\xa3\x95"
@@ -100,10 +105,87 @@ class Log:
         self.t0 = None
         self.t_end = 0.0
         self.corrupt_records = 0
+        self.fast = None        # fastread.FastLog when the fast decoder read the file (used by the MATLAB export)
         _check_file(path)
-        self._load()
+        try:
+            self._load_fast()
+        except Exception:  # noqa: BLE001 - anything the fast decoder can't handle goes to pymavlink
+            self.__init_state()
+            self._load()
         if not self.msgs and not self.texts:
             raise LogError("no readable ArduPilot messages in the file; it may be corrupted or not a flight log")
+
+    def __init_state(self):
+        self.msgs, self.texts, self.params = {}, [], {}
+        self.t0, self.t_end, self.corrupt_records, self.fast = None, 0.0, 0, None
+
+    def _load_fast(self):
+        """Same result as _load, decoded one message type at a time with numpy (about 10x faster)."""
+        fl = fastread.FastLog(self.path)
+        parm = fl.records("PARM")
+        if parm is not None and len(parm):
+            pf = fl.by_name["PARM"]
+            if "Name" in pf.columns and "Value" in pf.columns:
+                for name, value in zip(fastread.column(parm, pf, "Name"), fastread.column(parm, pf, "Value"), strict=True):
+                    self.params[str(name)] = float(value)
+        decoded = []           # (type, format, records, file offsets, TimeUS)
+        for typ in TYPES:
+            if typ == "PARM":
+                continue
+            fmt = fl.by_name.get(typ)
+            rec = fl.records(typ)
+            if fmt is None or rec is None or not len(rec) or "TimeUS" not in fmt.columns:
+                continue
+            tus = fastread.column(rec, fmt, "TimeUS").astype(np.int64) if fmt.format[fmt.columns.index("TimeUS")] != "Q" \
+                else rec[rec.dtype.names[fmt.columns.index("TimeUS")]].astype(np.int64)
+            decoded.append((typ, fmt, rec, fl.offsets(typ)[:len(rec)], tus))
+        if not decoded:
+            self.fast = fl
+            self.t0 = 0
+            self.corrupt_records = fl.damaged
+            return
+        # the first record in the file sets the reference for spotting garbled timestamps (as _load does)
+        first = min(decoded, key=lambda d: d[3][0])
+        t_ref = int(first[4][0])
+        limit = 7 * 24 * 3600e6
+        t_min = None
+        kept = []
+        corrupt = 0
+        for typ, fmt, rec, _offs, tus in decoded:
+            ok = np.abs(tus - t_ref) <= limit
+            corrupt += int((~ok).sum())
+            if ok.any():
+                lo = int(tus[ok].min())
+                t_min = lo if t_min is None else min(t_min, lo)
+            kept.append((typ, fmt, rec, tus, ok))
+        self.t0 = t_min if t_min is not None else 0
+        self.corrupt_records = corrupt + fl.damaged
+        for typ, fmt, rec, tus, ok in kept:
+            if typ == "MSG":
+                if "Message" in fmt.columns:
+                    text = fastread.column(rec, fmt, "Message")
+                    self.texts += [((int(t) - self.t0) / 1e6, str(m)) for t, m in zip(tus[ok], text[ok], strict=True)]
+                continue
+            names = [n for n in ("TimeUS",) + FIELDS.get(typ, ()) if n in fmt.columns]
+            ifield = INSTANCE_FIELD.get(typ)
+            if ifield in fmt.columns:
+                inst = np.nan_to_num(fastread.column(rec, fmt, ifield)).astype(np.int64)
+            else:
+                inst = np.zeros(len(rec), dtype=np.int64)
+            cols = {n: fastread.column(rec, fmt, n) for n in names}
+            cols["TimeUS"] = tus.astype(np.float64)
+            for i in np.unique(inst[ok]):
+                sel = ok & (inst == i)
+                order = np.argsort(tus[sel], kind="stable")
+                fields = {n: c[sel][order] for n, c in cols.items()}
+                fields["t"] = (tus[sel][order] - self.t0) / 1e6
+                self.msgs[(typ, int(i))] = fields
+                if len(fields["t"]):
+                    self.t_end = max(self.t_end, float(fields["t"][-1]))
+        self.texts.sort()
+        if self.texts:
+            self.t_end = max(self.t_end, self.texts[-1][0])
+        self.fast = fl
 
     def _load(self):
         noise = io.StringIO()
@@ -113,10 +195,19 @@ class Log:
         t_min = float("inf")
         # pymavlink prints a line per damaged record; keep the console clean and count them instead.
         with contextlib.redirect_stdout(noise):
+            # pymavlink's compiled indexer calls exit() on a damaged FMT record, killing the whole program;
+            # its pure-Python indexer raises an exception instead, which becomes a clear LogError.
+            old = os.environ.get("PYMAVLINK_FAST_INDEX")
+            os.environ["PYMAVLINK_FAST_INDEX"] = "0"
             try:
                 log = DFReader.DFReader_binary(self.path, zero_time_base=False)
             except Exception as e:  # noqa: BLE001 - pymavlink raises many types on bad files
                 raise LogError(f"pymavlink could not open the log ({e.__class__.__name__}: {e})") from e
+            finally:
+                if old is None:
+                    os.environ.pop("PYMAVLINK_FAST_INDEX", None)
+                else:
+                    os.environ["PYMAVLINK_FAST_INDEX"] = old
             while True:
                 try:
                     m = log.recv_match(type=TYPES)
@@ -159,6 +250,8 @@ class Log:
                     inst = 0
                 vals["t"] = t_us
                 rows[(typ, inst)].append(vals)
+            with contextlib.suppress(Exception):
+                log.close()                 # release the file (Windows keeps it locked otherwise)
         self.corrupt_records += noise.getvalue().count("bad msg") + noise.getvalue().count("Failed to parse")
         # Time zero is the earliest record: boot messages are often logged just after the first sensor data.
         self.t0 = t_min if t_min != float("inf") else 0

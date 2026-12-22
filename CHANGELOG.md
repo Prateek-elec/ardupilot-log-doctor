@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- **About 15x faster log reading:** a new numpy decoder reads every message type in one pass (78 MB log: 12.4 s to 0.85 s). It follows pymavlink's decoding rules and gives identical values on 14 real logs and 300 deliberately damaged ones; anything unusual falls back to pymavlink.
+- **MATLAB:** `--mat` writes the whole log (every message and field), the parameters and the report to a `.mat` file. New `matlab/` functions: `logdoctor`, `logdoctor_timetable`, `logdoctor_plot`. Install with `pip install "ardupilot-log-doctor[matlab]"`.
+- **New checks:** hover throttle, motor balance (with yaw-imbalance vs centre-of-gravity diagnosis on quads), motor saturation, board 5 V variation, power flags (overcurrent, power changed while armed, USB in flight), dropped log data with the longest gap, internal errors, watchdog resets, and firmware warnings (thrust loss, yaw imbalance, vibration compensation).
+- **Limits checked against ArduPilot sources:** clipping in flight is now WARN up to 100 and FAIL above (vibration guide), IMU agreement 0.75 / 1.5 m/s² (`ARMING_ACCTHRESH`), long loops 6 / 10 %.
+- **Reliability:** a log with a damaged FMT record used to make pymavlink's compiled indexer exit the whole program; it is now read normally (or reported as unreadable). The log file is closed after reading.
+- Figure: peak-preserving min/max thinning for long logs.
+- 108 tests, including 40 damaged-log fuzz cases and the MATLAB export.
+
 ## 0.3.1
 
 - Published on PyPI: `pip install ardupilot-log-doctor`.

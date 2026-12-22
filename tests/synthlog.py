@@ -41,6 +41,9 @@ MESSAGES = {
     "ISBH": ("QHBBHHQf", "TimeUS,N,type,instance,mul,smp_cnt,SampleUS,smp_rate"),
     "ISBD": ("QHHaaa", "TimeUS,N,seqno,x,y,z"),
     "ESC": ("QBifff", "TimeUS,Instance,RPM,Volt,Curr,Temp"),
+    "DSF": ("QI", "TimeUS,Dp"),
+    "WDOG": ("Qi", "TimeUS,Tsk"),
+    "CTUN": ("Qf", "TimeUS,ThO"),
 }
 
 # A field-free spot (ArduPilot's own SITL test site) so tests never carry a real location.
@@ -91,7 +94,9 @@ def flight_log(path, vehicle="copter", duration=150.0, vibe=3.0, vibe_from=None,
                clips_at_landing=0, cell_min=3.8, cells=4, arming_check=1, forced_arm=False,
                ekf=0.1, gps_sats=16, hdop=0.7, gps=True, battery=True, err=None, messages=(),
                truncate_in_flight=False, roll_error=1.0, rate_hz=10, noise_hz=None, harmonic=False,
-               batch=False, fast_imu_hz=None, notch=None, esc_rpm=False, hover_throttle=0.35):
+               batch=False, fast_imu_hz=None, notch=None, esc_rpm=False, hover_throttle=0.35,
+               motor_offsets=(0, 0, 0, 0), saturate=False, power_flags=0, dropped_log=0, watchdog=False,
+               vcc_dip=0.0):
     """A whole flight: armed at 5 s, takeoff at 10 s, a 60 m circle at 20 m, land, disarm.
 
     Faults are injected through the arguments; defaults describe a healthy aircraft.
@@ -105,6 +110,15 @@ def flight_log(path, vehicle="copter", duration=150.0, vibe=3.0, vibe_from=None,
     w.write("PARM", 0.7, "ARMING_CHECK", float(arming_check))
     w.write("PARM", 0.7, "LOG_BITMASK", 176126.0)
     w.write("PARM", 0.7, "MOT_THST_HOVER", hover_throttle)
+    if vehicle == "copter":
+        w.write("PARM", 0.7, "FRAME_CLASS", 1.0)
+        w.write("PARM", 0.7, "FRAME_TYPE", 1.0)
+        w.write("PARM", 0.7, "MOT_PWM_MIN", 1000.0)
+        w.write("PARM", 0.7, "MOT_PWM_MAX", 2000.0)
+        for k in range(4):
+            w.write("PARM", 0.7, f"SERVO{k + 1}_FUNCTION", float(33 + k))
+    if watchdog:
+        w.write("WDOG", 0.8, 3)
     if notch is not None:                       # (enabled, freq)
         w.write("PARM", 0.7, "INS_HNTCH_ENABLE", float(notch[0]))
         w.write("PARM", 0.7, "INS_HNTCH_FREQ", float(notch[1]))
@@ -154,11 +168,20 @@ def flight_log(path, vehicle="copter", duration=150.0, vibe=3.0, vibe_from=None,
         w.write("BARO", t, 0, alt, 101325.0 - alt * 12)
         w.write("XKF4", t, 0, ekf, ekf * 0.5, ekf * 0.7, ekf * 0.6)
         w.write("PM", t, 0, 400, 300)
-        w.write("POWR", t, 5.1, 0.0, 0)
+        w.write("POWR", t, 5.1 - (vcc_dip if flying else 0.0), 0.0, power_flags if flying else 0)
+        if i % rate_hz == 0:
+            w.write("DSF", t, int(dropped_log * t / t_end))
+        if flying:
+            w.write("CTUN", t, hover_throttle)
         load = 1.0 if flying else 0.0
         curr = 0.4 + 18.0 * load
         w.write("MAG", t, 200, 50, -400 + int(2 * curr))
-        w.write("RCOU", t, *([1100 + int(600 * load)] * 4 if armed else [1000] * 4))
+        if armed:
+            out = [2000 if (saturate and flying and i % 4 == 0) else 1100 + int(600 * load) + (o if flying else 0)
+                   for o in motor_offsets]
+        else:
+            out = [1000] * 4
+        w.write("RCOU", t, *out)
         if battery:
             sag = (full - cells * cell_min) * load
             w.write("BAT", t, 0, full - sag - 0.002 * t, curr, curr * t / 3.6, 0.0)

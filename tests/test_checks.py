@@ -25,6 +25,10 @@ def status(r, startswith):
     return hits[0].status
 
 
+def check(r, startswith):
+    return next(c for c in r.checks if c.name.startswith(startswith))
+
+
 @pytest.fixture(scope="module")
 def healthy(tmp_path_factory):
     return analyse(flight_log(str(tmp_path_factory.mktemp("h") / "healthy.bin"), duration=DUR))
@@ -53,9 +57,10 @@ def test_vibration(tmp_path, vibe, expected):
     assert status(run(tmp_path, vibe=vibe), "Vibration IMU0") == expected
 
 
-def test_clipping_in_flight_fails(tmp_path):
+def test_a_few_clips_in_flight_warn(tmp_path):
+    # ArduPilot: low clip counts are likely OK, a steadily rising count means serious vibration
     r = run(tmp_path, clips_in_flight=3)
-    assert status(r, "Accel clipping IMU0 (in flight)") == FAIL
+    assert status(r, "Accel clipping IMU0 (in flight)") == WARN
 
 
 def test_clipping_at_touchdown_is_only_a_warning(tmp_path):
@@ -318,3 +323,62 @@ def test_cli_writes_notch_param_and_spectrum(tmp_path):
     assert "INS_HNTCH_ENABLE,1" in params and "INS_HNTCH_FREQ," in params
     assert (out / "n_spectrum.png").stat().st_size > 10_000
     assert "## Suggested harmonic notch" in (out / "n_doctor.md").read_text(encoding="utf-8")
+
+
+# ---- checks added in 0.4.0 (thresholds from ArduPilot docs, source and the old LogAnalyzer)
+
+def test_new_checks_pass_on_a_healthy_copter(healthy):
+    for name in ("Hover throttle (level flight)", "Motor balance (mean output spread, level flight)",
+                 "Motor saturation (time at full output, in flight)", "Power overcurrent flags (POWR)",
+                 "Power changed while armed (POWR)", "Dropped log data (DSF.Dp)", "Board 5 V rail variation"):
+        assert status(healthy, name) == PASS, name
+
+
+def test_high_hover_throttle(tmp_path):
+    assert status(run(tmp_path, hover_throttle=0.65), "Hover throttle (level flight)") == WARN
+    assert status(run(tmp_path, hover_throttle=0.8), "Hover throttle (level flight)") == FAIL
+
+
+def test_yaw_imbalance_is_told_apart_from_cg(tmp_path):
+    r = run(tmp_path, motor_offsets=(90, 90, -90, -90))          # spin-direction pairs differ
+    c = check(r, "Motor balance (mean output spread, level flight)")
+    assert c.status == FAIL and "yaw imbalance" in c.measured and c.hint_key == "yaw_imbalance"
+    r = run(tmp_path, motor_offsets=(60, -60, 60, -60))          # quad X: 1 and 3 are the front motors
+    c = check(r, "Motor balance (mean output spread, level flight)")
+    assert c.status == WARN and "front" in c.measured and c.hint_key == "cg"
+
+
+def test_motor_saturation(tmp_path):
+    assert status(run(tmp_path, saturate=True), "Motor saturation (time at full output, in flight)") == FAIL
+
+
+def test_power_flags(tmp_path):
+    r = run(tmp_path, power_flags=32 | 4)
+    assert status(r, "Power changed while armed (POWR)") == WARN
+    assert status(r, "USB connected in flight (POWR)") == WARN
+    assert status(run(tmp_path, power_flags=8), "Power overcurrent flags (POWR)") == FAIL
+
+
+def test_vcc_variation(tmp_path):
+    assert status(run(tmp_path, vcc_dip=0.4), "Board 5 V rail variation") == WARN
+
+
+def test_dropped_log_data(tmp_path):
+    assert status(run(tmp_path, dropped_log=500), "Dropped log data (DSF.Dp)") == WARN
+
+
+def test_watchdog_reset_fails(tmp_path):
+    assert status(run(tmp_path, watchdog=True), "Watchdog reset (WDOG)") == FAIL
+
+
+def test_firmware_thrust_loss_and_vibration_compensation(tmp_path):
+    r = run(tmp_path, messages=[(60.0, "Potential Thrust Loss (3)"), (70.0, "Vibration compensation ON")])
+    assert status(r, "Thrust loss detected by the firmware") == FAIL
+    assert status(r, "Vibration compensation switched on (EKF)") == WARN
+
+
+def test_heavy_clipping_in_flight_fails(tmp_path):
+    from log_doctor import limits as lim_mod
+    lim = lim_mod.merge({"clip_flight_count": {"warn_below": 3}})
+    r = run(tmp_path, limits=lim, clips_in_flight=5)
+    assert status(r, "Accel clipping IMU0 (in flight)") == FAIL
